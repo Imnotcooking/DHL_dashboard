@@ -1,0 +1,1594 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DHL Strategic Alignment Dashboard</title>
+    
+    <!-- Libraries -->
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Chart.js v3.9.1 (Stable) and Annotation Plugin v2.1.0 (Compatible) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/3.9.1/chart.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/chartjs-plugin-annotation/2.1.0/chartjs-plugin-annotation.min.js"></script>
+    
+    <!-- Leaflet Map -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+    
+    <!-- Font Awesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+    <style>
+        /* DHL Brand Colors */
+        :root {
+            --dhl-red: #D40511;
+            --dhl-yellow: #FFCC00;
+        }
+        .bg-dhl-red { background-color: var(--dhl-red); }
+        .text-dhl-red { color: var(--dhl-red); }
+        .bg-dhl-yellow { background-color: var(--dhl-yellow); }
+        .border-dhl-red { border-color: var(--dhl-red); }
+        .accent-dhl-red { accent-color: var(--dhl-red); }
+        
+        body { font-family: 'Frutiger', 'Helvetica Neue', Helvetica, Arial, sans-serif; background-color: #f3f4f6; }
+        
+        .card { background: white; border-radius: 8px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); padding: 1.5rem; height: 100%; }
+        
+        /* Fixed Map Height */
+        .map-wrapper { height: 600px; min-height: 600px; position: relative; }
+        #map { height: 100%; width: 100%; z-index: 1; }
+        
+        /* Scrollbar */
+        .constraints-scroll { max-height: 350px; overflow-y: auto; }
+        .constraints-scroll::-webkit-scrollbar { width: 6px; }
+        .constraints-scroll::-webkit-scrollbar-thumb { background-color: #ccc; border-radius: 4px; }
+        
+        /* Table Styles */
+        .popup-table td { padding: 2px 8px; border-bottom: 1px solid #eee; }
+        .popup-table tr:last-child td { border-bottom: none; }
+        .popup-header { background-color: #f3f4f6; font-weight: bold; }
+
+        .regret-table { width: 100%; font-size: 0.75rem; border-collapse: separate; border-spacing: 2px; }
+        .regret-table th { background: #eee; padding: 4px; border-radius: 4px; color: #333; }
+        .regret-table td { padding: 8px; text-align: center; border-radius: 4px; font-weight: bold; cursor: pointer; transition: transform 0.1s; }
+        .regret-table td:hover { transform: scale(1.05); }
+        
+        /* Score Colors with White Text */
+        .bg-score-high { background-color: #22c55e; color: white; }
+        .bg-score-med { background-color: #eab308; color: white; }
+        .bg-score-low { background-color: #ef4444; color: white; }
+
+        /* Slider Styles */
+        input[type=range] { -webkit-appearance: none; width: 100%; background: transparent; }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none; height: 16px; width: 16px; border-radius: 50%;
+            background: var(--dhl-red); cursor: pointer; margin-top: -6px; box-shadow: 0 1px 3px rgba(0,0,0,0.3);
+        }
+        input[type=range]::-webkit-slider-runnable-track { width: 100%; height: 4px; cursor: pointer; background: #e5e7eb; border-radius: 2px; }
+        input[type=range]:focus { outline: none; }
+
+        /* Custom Global Tooltip */
+        #global-tooltip {
+            position: fixed; 
+            z-index: 9999; 
+            background: white; 
+            border: 1px solid #ccc; 
+            border-radius: 6px; 
+            padding: 12px; 
+            box-shadow: 0 10px 25px rgba(0,0,0,0.2); 
+            pointer-events: none; 
+            display: none;
+            max-width: 280px;
+            font-size: 0.75rem;
+        }
+    </style>
+</head>
+<body class="flex flex-col min-h-screen">
+
+    <!-- Global Tooltip Container -->
+    <div id="global-tooltip"></div>
+
+    <!-- Navbar -->
+    <nav class="bg-dhl-yellow shadow-md p-4 flex justify-between items-center z-50 sticky top-0">
+        <div class="flex items-center gap-4">
+            <h1 class="text-dhl-red text-2xl font-black tracking-tighter">DHL <span class="text-black font-normal">Supply Chain</span></h1>
+            <div class="h-8 w-px bg-dhl-red mx-2"></div>
+            <span class="font-bold text-gray-800">Network Decision Engine</span>
+        </div>
+        <div class="flex gap-4 text-sm font-semibold items-center">
+            
+            <!-- Director View Selector -->
+            <div class="flex items-center gap-2 bg-white px-3 py-1 rounded-md shadow-sm border border-gray-200">
+                <i class="fas fa-eye text-gray-500"></i>
+                <label class="text-xs font-bold text-gray-600">Active Perspective:</label>
+                <select id="director-select" class="text-sm font-bold text-dhl-red bg-transparent outline-none cursor-pointer" onchange="updateDashboard()">
+                    <option value="Customer" selected>Step 1: 📦 Customer Demand</option>
+                    <option disabled>──────────</option>
+                    <option value="Operations">Step 2: ⚙️ Operations (COO)</option>
+                    <option value="HR">Step 2: 👥 HR Director</option>
+                    <option value="Finance">Step 2: 💰 Real Estate (CFO)</option>
+                    <option value="Transport">Step 2: 🚚 Transport Head</option>
+                    <option value="Solutions">Step 2: 💡 Solutions (CSO)</option>
+                    <option disabled>──────── FINAL ────────</option>
+                    <option value="all">Step 3: 🏆 Board Consensus (All Data)</option>
+                </select>
+            </div>
+
+            <div class="hidden md:block px-4 py-2 bg-white rounded-full shadow-sm text-dhl-red"><i class="fas fa-filter mr-2"></i>Active Sites: <span id="site-count">20</span>/20</div>
+        </div>
+    </nav>
+
+    <!-- Main Dashboard -->
+    <main class="flex-grow p-6 flex flex-col gap-6">
+
+        <!-- SECTION 1 (CONSENSUS ONLY): DEEP DIVE COMPARISON (Stress Test) -->
+        <div id="section-deep-dive" class="card bg-white border-t-4 border-dhl-red hidden">
+            <div class="flex flex-col md:flex-row justify-between items-center mb-6">
+                <!-- Added Hover Tooltip Event -->
+                <h2 class="text-lg font-bold text-gray-800 flex items-center cursor-help"
+                    onmouseenter="showTooltip(event, '<h4 class=\'font-bold text-dhl-red border-b pb-1 mb-2 text-xs\'>Candidate Deep Dive</h4><p class=\'text-[10px] text-gray-600\'>Directly compare the <strong>Site DNA</strong> (Radar Chart) and <strong>Total Cost</strong> (Waterfall) of 3 selected warehouses to reveal trade-offs.</p>')"
+                    onmousemove="moveTooltip(event)"
+                    onmouseleave="hideTooltip()">
+                    <i class="fas fa-balance-scale text-dhl-red mr-2"></i>Candidate Comparison (Deep Dive)
+                    <i class="fas fa-info-circle text-gray-400 text-xs ml-2"></i>
+                </h2>
+                <!-- Flexible Selectors -->
+                <div class="flex gap-4 items-center bg-gray-50 p-2 rounded border border-gray-200">
+                    <span class="text-xs font-bold text-gray-500 uppercase">Compare:</span>
+                    <select id="comp-1" class="text-xs font-bold border-b-2 border-dhl-red bg-transparent outline-none cursor-pointer" onchange="updateComparison()"></select>
+                    <span class="text-gray-400 font-bold">vs</span>
+                    <select id="comp-2" class="text-xs font-bold border-b-2 border-dhl-red bg-transparent outline-none cursor-pointer" onchange="updateComparison()"></select>
+                    <span class="text-gray-400 font-bold">vs</span>
+                    <select id="comp-3" class="text-xs font-bold border-b-2 border-dhl-red bg-transparent outline-none cursor-pointer" onchange="updateComparison()"></select>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-4 gap-6">
+                <!-- 1. Radar Chart (Site DNA) -->
+                <div>
+                    <h3 class="text-sm font-bold text-gray-600 mb-2 text-center">Site DNA Profile</h3>
+                    <div class="relative h-64 w-full">
+                        <canvas id="radarChart"></canvas>
+                    </div>
+                    <div class="mt-3 p-2 bg-gray-50 border border-gray-100 rounded text-[10px] text-gray-500 leading-tight">
+                        <strong>How to read:</strong> Compares site strengths across 9 dimensions.
+                        <ul class="list-disc pl-3 mt-1 space-y-0.5">
+                            <li><strong>Round Shape:</strong> Balanced, general-purpose site (Low Risk).</li>
+                            <li><strong>Spiky Shape:</strong> Specialized site (e.g., High Automation but poor Labor).</li>
+                        </ul>
+                    </div>
+                </div>
+
+                <!-- 2. Scenario Regret Matrix (THE STRESS TEST) -->
+                <div>
+                    <h3 class="text-sm font-bold text-gray-600 mb-2 text-center">Scenario Robustness (2030 Stress Test)</h3>
+                    <div id="regret-matrix-container" class="h-64 flex items-center justify-center p-2">
+                        <!-- Dynamic Table Injected Here -->
+                    </div>
+                    <div class="mt-2 p-2 bg-blue-50 border border-blue-100 rounded text-[10px] text-gray-600 leading-tight">
+                        <strong>2030 FutureCast Scenarios:</strong>
+                        <ul class="list-disc pl-3 mt-1 space-y-0.5">
+                            <li><strong>Base Case:</strong> Current projected performance.</li>
+                            <li><strong>Labor Crunch:</strong> Simulates 20% workforce reduction.</li>
+                            <li><strong>Green Mandate:</strong> Strict Carbon Tax penalties.</li>
+                        </ul>
+                    </div>
+                </div>
+
+                <!-- 3. Cost Waterfall -->
+                <div>
+                    <h3 class="text-sm font-bold text-gray-600 mb-2 text-center">Total Cost to Serve (Estimated)</h3>
+                    <div class="relative h-64 w-full">
+                        <canvas id="costChart"></canvas>
+                    </div>
+                    <div class="mt-3 p-2 bg-gray-50 border border-gray-100 rounded text-[10px] text-gray-500 leading-tight">
+                        <strong>How to read:</strong> Full annual financial impact beyond just Rent.
+                        <ul class="list-disc pl-3 mt-1 space-y-0.5">
+                            <li><strong>Red:</strong> Fixed Base Rent (Lease).</li>
+                            <li><strong>Yellow/Gray:</strong> Variable costs (Transport & Labor).</li>
+                            <li><strong>Goal:</strong> Lowest total height = Best TCO.</li>
+                        </ul>
+                    </div>
+                </div>
+
+                <!-- 4. Ranked Leaderboard -->
+                <div class="border-l pl-4 border-gray-200 flex flex-col h-full">
+                    <h3 class="text-sm font-bold text-gray-600 mb-2 text-center">Ranked Leaderboard</h3>
+                    <div class="bg-gray-50 rounded border border-gray-200 flex-grow flex flex-col overflow-hidden relative">
+                        <div class="flex justify-between px-3 py-2 border-b border-gray-200 text-[10px] font-bold text-gray-500 uppercase bg-gray-100">
+                            <span>Site</span>
+                            <span>Score</span>
+                        </div>
+                        <div id="leaderboard-list" class="overflow-y-auto h-56 constraints-scroll p-1">
+                            <!-- JS Generated Items -->
+                        </div>
+                    </div>
+                    <p class="text-center text-xs text-gray-400 mt-2">Hover for profile details.</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- SECTION 2: ANALYSIS VISUALS -->
+        <div id="section-analysis" class="grid grid-cols-1 lg:grid-cols-2 gap-6 hidden">
+            <!-- Strategic Trade-offs -->
+            <div class="card flex flex-col h-auto">
+                <div class="flex justify-between items-center mb-2">
+                    <h2 class="text-lg font-bold text-gray-800"><i class="fas fa-chart-line text-dhl-red mr-2"></i>Strategic Trade-offs</h2>
+                    <div class="flex gap-2 items-center">
+                        <select id="x-axis" class="text-xs border border-gray-300 rounded px-2 py-1 outline-none font-bold text-gray-600 bg-gray-50 cursor-pointer hover:bg-white" onchange="updateDashboard(); updateAxisDescriptions()">
+                            <option value="rent" selected>Annual Cost</option>
+                            <option value="resilience">Resilience</option>
+                            <option value="distanceKm">Proximity</option>
+                            <option value="congest">Low Traffic</option>
+                            <option value="pool">Labor Pool</option>
+                            <option value="wages">Low Wages</option>
+                            <option value="avail">Availability</option>
+                            <option value="auto">Automation</option>
+                            <option value="netzero">Sustainability</option>
+                            <option value="meanScore">Avg Quality</option>
+                        </select>
+                        <span class="text-xs font-bold text-gray-400">vs</span>
+                        <select id="y-axis" class="text-xs border border-gray-300 rounded px-2 py-1 outline-none font-bold text-gray-600 bg-gray-50 cursor-pointer hover:bg-white" onchange="updateDashboard(); updateAxisDescriptions()">
+                            <option value="rent">Annual Cost</option>
+                            <option value="resilience" selected>Resilience</option>
+                            <option value="distanceKm">Proximity</option>
+                            <option value="congest">Low Traffic</option>
+                            <option value="pool">Labor Pool</option>
+                            <option value="wages">Low Wages</option>
+                            <option value="avail">Availability</option>
+                            <option value="auto">Automation</option>
+                            <option value="netzero">Sustainability</option>
+                            <option value="meanScore">Avg Quality</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="relative flex-grow w-full h-64">
+                    <canvas id="frontierChart"></canvas>
+                </div>
+                <div class="mt-3 p-3 bg-gray-50 rounded border border-gray-200 text-xs text-gray-600 grid grid-cols-2 gap-4">
+                    <div id="x-axis-desc" class="leading-tight"></div>
+                    <div id="y-axis-desc" class="leading-tight border-l border-gray-300 pl-4"></div>
+                </div>
+            </div>
+
+            <!-- Alignment Map -->
+            <div class="card flex flex-col h-auto">
+                <div class="flex justify-between items-center mb-2">
+                    <h2 class="text-lg font-bold text-gray-800"><i class="fas fa-users text-dhl-red mr-2"></i>Boardroom Alignment Map</h2>
+                    <span class="text-xs text-gray-500 italic" id="alignment-subtitle">Showing Group Consensus vs. Conflict</span>
+                </div>
+                <div class="relative flex-grow w-full h-64">
+                    <canvas id="alignmentChart"></canvas>
+                </div>
+                <div class="mt-3 p-3 bg-orange-50 border-l-4 border-orange-500 text-xs text-orange-800">
+                    <strong>Insight:</strong> Sites in the "Battleground" (Top Right) have high potential but extreme disagreement. Focus discussion there first.
+                </div>
+            </div>
+        </div>
+
+        <!-- SECTION 3: GEOSPATIAL ENGINE (Constraints & Map) -->
+        <div id="section-geospatial" class="grid grid-cols-1 lg:grid-cols-4 gap-6">
+            
+            <!-- Sidebar -->
+            <div class="lg:col-span-1 flex flex-col h-full gap-4">
+                
+                <!-- Director Intelligence / Customer Inputs Panel -->
+                <div id="persona-card" class="card bg-white border-l-4 border-gray-400 flex flex-col gap-2 p-4 h-auto shrink-0 transition-all duration-300">
+                    <!-- Header -->
+                    <h3 class="font-bold text-gray-800 text-sm flex items-center justify-between">
+                        <span class="flex items-center gap-2">
+                            <i class="fas fa-brain text-gray-500" id="persona-icon"></i> 
+                            <span id="persona-title">Board Consensus Mode</span>
+                        </span>
+                        <button onclick="resetSliders()" id="reset-btn" class="text-[10px] text-dhl-red underline hidden">Reset Default</button>
+                    </h3>
+                    
+                    <!-- Description -->
+                    <p class="text-xs text-gray-500 leading-tight" id="persona-desc">
+                        Viewing the average of all opinions. Use this to identify sites that minimize conflict.
+                    </p>
+                    
+                    <!-- Weight Capacity Bar (Director Mode Only) -->
+                    <div id="weight-capacity-container" class="hidden">
+                        <div class="flex justify-between text-[10px] font-bold text-gray-500 mt-2 mb-1">
+                            <span class="flex items-center gap-1 cursor-help" 
+                                  onmouseenter="showTooltip(event, '<h4 class=\'font-bold text-dhl-red border-b pb-1 mb-2 text-xs\'>Focus Capacity</h4><p class=\'text-[10px] text-gray-600\'>Visualizes the total <strong>strategic bandwidth</strong> allocated. <br><br>If you maximize too many priorities (sliders), this bar turns <strong>Red</strong> to indicate unrealistic expectations. Effective strategy requires trade-offs.</p>')" 
+                                  onmousemove="moveTooltip(event)" 
+                                  onmouseleave="hideTooltip()">
+                                Focus Capacity <i class="fas fa-info-circle text-gray-400 text-[9px]"></i>
+                            </span>
+                            <span id="weight-total-text">0%</span>
+                        </div>
+                        <div class="w-full bg-gray-200 h-1.5 rounded-full overflow-hidden">
+                            <div id="weight-bar" class="h-full bg-green-500 transition-all duration-300" style="width: 0%"></div>
+                        </div>
+                    </div>
+
+                    <!-- Containers for different modes -->
+                    <div id="persona-sliders" class="mt-2 space-y-3 hidden"></div> <!-- Director Sliders -->
+                    <div id="persona-priorities" class="mt-2 space-y-1 block"></div> <!-- Static Bars -->
+                    
+                    <!-- Customer Inputs (New) -->
+                    <div id="customer-inputs" class="mt-2 space-y-3 hidden">
+                        <!-- Filled by JS -->
+                    </div>
+                </div>
+
+                <!-- NEW: Step 1 & 2 Scenario Analysis Widget (Dark Mode) -->
+                <!-- Only visible when NOT in Consensus Mode -->
+                <div id="step1-matrix-container" class="hidden mt-4">
+                    <div class="bg-[#1e293b] rounded-lg p-6 shadow-xl flex flex-col justify-between h-auto border border-gray-700">
+                        <h3 class="text-xl font-bold text-gray-200 uppercase tracking-wide mb-4">Scenario Analysis</h3>
+                    
+                        <div class="grid grid-cols-2 gap-y-4 gap-x-4">
+                            <div>
+                                <div class="text-gray-400 text-sm font-medium mb-1">Avg Rent / SqFt</div>
+                                <div class="text-3xl font-bold text-[#4ade80]" id="sa-cost">$0.00</div>
+                            </div>
+                    
+                            <div>
+                                <div class="text-gray-400 text-sm font-medium mb-1">Avg Distance</div>
+                                <div class="text-3xl font-bold text-[#facc15]" id="sa-dist">0 mi</div>
+                            </div>
+                    
+                            <div>
+                                <div class="text-gray-400 text-sm font-medium mb-1">Total Capacity</div>
+                                <div class="text-2xl font-bold text-white" id="sa-capacity">0k</div>
+                            </div>
+                    
+                            <div>
+                                <div class="text-gray-400 text-sm font-medium mb-1">Viable Sites</div>
+                                <div class="text-2xl font-bold text-white" id="sa-sites">0</div>
+                            </div>
+                        </div>
+                    
+                        <div class="mt-4 pt-2 border-t border-gray-600 text-[10px] text-gray-500 italic">
+                            Based on visible sites within radius.
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Hard Constraints -->
+                <div id="card-constraints" class="card border-t-4 border-dhl-red flex flex-col h-auto hidden">
+                    <h3 class="font-bold text-lg mb-1">Constraint Filters</h3>
+                    <p class="text-xs text-gray-500 mb-4">Hard Constraints</p>
+                    <div class="constraints-scroll pr-2 space-y-3 max-h-48 overflow-y-auto">
+                        <label class="flex items-start gap-3 p-2 hover:bg-gray-50 rounded cursor-pointer border border-transparent hover:border-gray-200">
+                            <input type="checkbox" id="c-netzero" class="mt-1 w-4 h-4 accent-dhl-red" onchange="updateDashboard()">
+                            <div><span class="block font-bold text-sm text-gray-800">Net-Zero Ready</span><span class="block text-xs text-gray-500">Carbon neutral capable</span></div>
+                        </label>
+                        <label class="flex items-start gap-3 p-2 hover:bg-gray-50 rounded cursor-pointer border border-transparent hover:border-gray-200">
+                            <input type="checkbox" id="c-evrange" class="mt-1 w-4 h-4 accent-dhl-red" onchange="updateDashboard()">
+                            <div><span class="block font-bold text-sm text-gray-800">EV Fleet Range</span><span class="block text-xs text-gray-500">Within150km of London</span></div>
+                        </label>
+                        <label class="flex items-start gap-3 p-2 hover:bg-gray-50 rounded cursor-pointer border border-transparent hover:border-gray-200">
+                            <input type="checkbox" id="c-nightshift" class="mt-1 w-4 h-4 accent-dhl-red" onchange="updateDashboard()">
+                            <div><span class="block font-bold text-sm text-gray-800">Night Shift Viable</span><span class="block text-xs text-gray-500">24/7 public transport</span></div>
+                        </label>
+                        <label class="flex items-start gap-3 p-2 hover:bg-gray-50 rounded cursor-pointer border border-transparent hover:border-gray-200">
+                            <input type="checkbox" id="c-automation" class="mt-1 w-4 h-4 accent-dhl-red" onchange="updateDashboard()">
+                            <div><span class="block font-bold text-sm text-gray-800">High Automation</span><span class="block text-xs text-gray-500">Floor strength & height > 12m</span></div>
+                        </label>
+                        <label class="flex items-start gap-3 p-2 hover:bg-gray-50 rounded cursor-pointer border border-transparent hover:border-gray-200">
+                            <input type="checkbox" id="c-congestion" class="mt-1 w-4 h-4 accent-dhl-red" onchange="updateDashboard()">
+                            <div><span class="block font-bold text-sm text-gray-800">Low Congestion</span><span class="block text-xs text-gray-500">Avoid urban traffic</span></div>
+                        </label>
+                        <label class="flex items-start gap-3 p-2 hover:bg-gray-50 rounded cursor-pointer border border-transparent hover:border-gray-200">
+                            <input type="checkbox" id="c-cost" class="mt-1 w-4 h-4 accent-dhl-red" onchange="updateDashboard()">
+                            <div><span class="block font-bold text-sm text-gray-800">Budget Cap</span><span class="block text-xs text-gray-500">Rent &lt; $1.5M / year</span></div>
+                        </label>
+                        <label class="flex items-start gap-3 p-2 hover:bg-gray-50 rounded cursor-pointer border border-transparent hover:border-gray-200">
+                            <input type="checkbox" id="c-pool" class="mt-1 w-4 h-4 accent-dhl-red" onchange="updateDashboard()">
+                            <div><span class="block font-bold text-sm text-gray-800">Deep Labor Pool</span><span class="block text-xs text-gray-500">>10k workers</span></div>
+                        </label>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Map -->
+            <div class="card lg:col-span-3 p-0 overflow-hidden relative map-wrapper h-full">
+                <div id="map"></div>
+                <!-- Legend -->
+                <div class="absolute bottom-6 left-6 bg-white p-3 rounded shadow-lg z-[1000] text-xs border border-gray-200">
+                    <h4 class="font-bold text-gray-700 mb-2">Score Legend</h4>
+                    <div class="flex items-center gap-2 mb-1"><div class="w-3 h-3 rounded-full bg-green-500 border border-white shadow-sm"></div> Strong Alignment (>80)</div>
+                    <div class="flex items-center gap-2 mb-1"><div class="w-3 h-3 rounded-full bg-yellow-400 border border-white shadow-sm"></div> Moderate / Neutral</div>
+                    <div class="flex items-center gap-2 mb-1"><div class="w-3 h-3 rounded-full bg-orange-500 border border-white shadow-sm"></div> <strong>Near Miss / In Range</strong></div>
+                    <div class="flex items-center gap-2"><div class="w-3 h-3 rounded-full bg-gray-400 border border-white shadow-sm opacity-50"></div> Hard Reject / Out of Range</div>
+                </div>
+            </div>
+            
+        </div>
+
+    </main>
+
+    <!-- Footer -->
+    <footer class="bg-gray-800 text-white text-center py-4 text-xs">
+        <p>&copy; 2024 DHL Supply Chain Strategy Team | Decision Support Prototype</p>
+    </footer>
+    <script>
+        // --- DATA ---
+        const metricDefinitions = {
+            "rent": "<strong>Annual Cost:</strong> Total lease cost per sq ft including service charges.",
+            "wages": "<strong>Low Wages:</strong> Average hourly wage for warehouse operatives (Higher score = Lower cost).",
+            "pool": "<strong>Labor Pool:</strong> Total available workforce within a 45-minute commute.",
+            "resilience": "<strong>Resilience:</strong> Risk score (0-100) accounting for flood, fire, and grid stability.",
+            "distanceKm": "<strong>Proximity:</strong> Linear distance to Central London in km (Lower is better).",
+            "congest": "<strong>Low Traffic:</strong> Congestion index (1=Clear, 10=Gridlock). Lower values are better.",
+            "avail": "<strong>Availability:</strong> Estimated months required to become fully operational.",
+            "auto": "<strong>Automation:</strong> Suitability score (0-10) for robotics based on ceiling height & power.",
+            "netzero": "<strong>Sustainability:</strong> 1 = Net-Zero Ready (Solar/EV), 0 = Requires Retrofit.",
+            "meanScore": "<strong>Avg Quality:</strong> The weighted average score across all board members."
+        };
+
+        const directors = {
+            "Operations": { 
+                name: "Operations (COO)", 
+                desc: "Prioritizes resilience and low risk.", 
+                color: "border-red-500", 
+                // Only these sliders will appear
+                allowed: ['resilience', 'distance', 'congest'],
+                // These are the "Historical Data" constraints (min/max)
+                ranges: { resilience: [0.3, 0.8], distance: [0.1, 0.5], congest: [0.1, 0.5] },
+                weights: { resilience: 0.5, distance: 0.3, congest: 0.2, pool: 0, wages: 0, cost: 0, avail: 0, auto: 0, netzero: 0 } 
+            }, 
+            "HR": { 
+                name: "HR Director", 
+                desc: "Focuses on labor availability and wages.", 
+                color: "border-purple-500", 
+                allowed: ['pool', 'wages', 'congest'],
+                ranges: { pool: [0.4, 0.9], wages: [0.2, 0.6], congest: [0.0, 0.3] },
+                weights: { resilience: 0, distance: 0, congest: 0.1, pool: 0.6, wages: 0.3, cost: 0, avail: 0, auto: 0, netzero: 0 } 
+            },      
+            "Finance": { 
+                name: "Real Estate (CFO)", 
+                desc: "Focuses on cost and lease terms.", 
+                color: "border-blue-500", 
+                allowed: ['cost', 'avail'],
+                ranges: { cost: [0.5, 1.0], avail: [0.0, 0.5] },
+                weights: { resilience: 0, distance: 0, congest: 0, pool: 0, wages: 0, cost: 0.8, avail: 0.2, auto: 0, netzero: 0 } 
+            },                    
+            "Transport": { 
+                name: "Transport Head", 
+                desc: "Obsessed with efficiency and proximity.", 
+                color: "border-orange-500", 
+                allowed: ['distance', 'congest'],
+                ranges: { distance: [0.4, 0.9], congest: [0.4, 0.9] },
+                weights: { resilience: 0, distance: 0.5, congest: 0.5, pool: 0, wages: 0, cost: 0, avail: 0, auto: 0, netzero: 0 } 
+            },              
+            "Solutions": { 
+                name: "Solutions (CSO)", 
+                desc: "Future-proofing and sustainability.", 
+                color: "border-green-500", 
+                allowed: ['auto', 'netzero'],
+                ranges: { auto: [0.3, 0.8], netzero: [0.3, 0.8] },
+                weights: { resilience: 0, distance: 0, congest: 0, pool: 0, wages: 0, cost: 0, avail: 0, auto: 0.5, netzero: 0.5 } 
+            }                   
+        };
+
+        const defaultWeights = JSON.parse(JSON.stringify(directors));
+        const metricNames = { resilience:'Resilience', distance:'Proximity', congest:'Low Traffic', pool:'Labor Pool', wages:'Low Wages', cost:'Low Cost', avail:'Availability', auto:'Automation', netzero:'Sustainability' };
+
+        // Real Site Data with 'sqft_price' added
+        const sites = [
+            { id: 1, name: "Leeds Skelton", lat: 53.79, lng: -1.54, rent: 1.1, resilience: 85, netzero: 1, ev: 0, night: 1, auto: 8, congest: 4, avail: 2, pool: 12000, wages: 4, sqft: 250000, pallets: 25000, sqft_price: 8.50 },
+            { id: 2, name: "Birmingham Hams", lat: 52.51, lng: -1.72, rent: 1.8, resilience: 90, netzero: 0, ev: 1, night: 1, auto: 5, congest: 9, avail: 1, pool: 15000, wages: 6, sqft: 500000, pallets: 55000, sqft_price: 10.25 },
+            { id: 3, name: "Milton Keynes", lat: 52.04, lng: -0.76, rent: 1.4, resilience: 88, netzero: 1, ev: 1, night: 1, auto: 9, congest: 6, avail: 12, pool: 9000, wages: 8, sqft: 300000, pallets: 32000, sqft_price: 11.50 },
+            { id: 4, name: "Felixstowe Port", lat: 51.96, lng: 1.35, rent: 1.2, resilience: 70, netzero: 1, ev: 0, night: 0, auto: 9, congest: 2, avail: 4, pool: 3000, wages: 5, sqft: 800000, pallets: 90000, sqft_price: 9.00 },
+            { id: 5, name: "Daventry DIRFT", lat: 52.36, lng: -1.15, rent: 1.45, resilience: 92, netzero: 1, ev: 1, night: 1, auto: 8, congest: 5, avail: 6, pool: 8000, wages: 6, sqft: 450000, pallets: 48000, sqft_price: 9.75 },
+            { id: 6, name: "Warrington Omega", lat: 53.41, lng: -2.63, rent: 1.2, resilience: 80, netzero: 0, ev: 0, night: 1, auto: 7, congest: 6, avail: 1, pool: 11000, wages: 4, sqft: 200000, pallets: 18000, sqft_price: 8.00 },
+            { id: 7, name: "Doncaster iPort", lat: 53.49, lng: -1.08, rent: 1.0, resilience: 75, netzero: 1, ev: 0, night: 1, auto: 9, congest: 3, avail: 0, pool: 7000, wages: 3, sqft: 600000, pallets: 70000, sqft_price: 7.50 },
+            { id: 8, name: "Lutterworth", lat: 52.45, lng: -1.22, rent: 1.3, resilience: 82, netzero: 1, ev: 1, night: 0, auto: 7, congest: 4, avail: 3, pool: 5000, wages: 5, sqft: 350000, pallets: 30000, sqft_price: 9.25 },
+            { id: 9, name: "East Midlands", lat: 52.82, lng: -1.28, rent: 1.25, resilience: 84, netzero: 1, ev: 0, night: 1, auto: 8, congest: 3, avail: 9, pool: 6000, wages: 4, sqft: 400000, pallets: 42000, sqft_price: 8.75 },
+            { id: 10, name: "London Gateway", lat: 51.51, lng: 0.46, rent: 2.5, resilience: 95, netzero: 1, ev: 1, night: 1, auto: 9, congest: 8, avail: 5, pool: 18000, wages: 10, sqft: 220000, pallets: 20000, sqft_price: 22.00 },
+            { id: 11, name: "Bristol Avon", lat: 51.50, lng: -2.68, rent: 1.3, resilience: 72, netzero: 0, ev: 0, night: 0, auto: 6, congest: 5, avail: 2, pool: 8500, wages: 5, sqft: 180000, pallets: 15000, sqft_price: 10.00 },
+            { id: 12, name: "Southampton", lat: 50.90, lng: -1.40, rent: 1.5, resilience: 76, netzero: 0, ev: 0, night: 1, auto: 5, congest: 7, avail: 4, pool: 9000, wages: 6, sqft: 320000, pallets: 35000, sqft_price: 11.00 },
+            { id: 13, name: "Dartford Cross", lat: 51.46, lng: 0.25, rent: 2.2, resilience: 89, netzero: 0, ev: 1, night: 1, auto: 6, congest: 10, avail: 1, pool: 16000, wages: 9, sqft: 150000, pallets: 12000, sqft_price: 18.50 },
+            { id: 14, name: "Reading Theale", lat: 51.44, lng: -1.06, rent: 1.8, resilience: 81, netzero: 1, ev: 1, night: 1, auto: 7, congest: 8, avail: 8, pool: 10000, wages: 9, sqft: 120000, pallets: 10000, sqft_price: 16.00 },
+            { id: 15, name: "Swindon South", lat: 51.53, lng: -1.76, rent: 1.3, resilience: 74, netzero: 0, ev: 0, night: 0, auto: 4, congest: 4, avail: 0, pool: 6000, wages: 5, sqft: 280000, pallets: 25000, sqft_price: 9.50 },
+            { id: 16, name: "Peterborough", lat: 52.54, lng: -0.27, rent: 1.15, resilience: 78, netzero: 1, ev: 0, night: 1, auto: 8, congest: 3, avail: 5, pool: 7500, wages: 4, sqft: 380000, pallets: 40000, sqft_price: 8.25 },
+            { id: 17, name: "Sheffield Park", lat: 53.38, lng: -1.42, rent: 1.05, resilience: 77, netzero: 0, ev: 0, night: 1, auto: 6, congest: 5, avail: 2, pool: 10500, wages: 3, sqft: 210000, pallets: 22000, sqft_price: 7.75 },
+            { id: 18, name: "Trafford Park", lat: 53.46, lng: -2.31, rent: 1.4, resilience: 83, netzero: 0, ev: 0, night: 1, auto: 5, congest: 8, avail: 1, pool: 13000, wages: 5, sqft: 450000, pallets: 50000, sqft_price: 9.00 },
+            { id: 19, name: "Coventry Pro", lat: 52.44, lng: -1.50, rent: 1.6, resilience: 87, netzero: 1, ev: 1, night: 1, auto: 8, congest: 7, avail: 7, pool: 11000, wages: 6, sqft: 550000, pallets: 60000, sqft_price: 9.80 },
+            { id: 20, name: "Hemel Hemp", lat: 51.76, lng: -0.44, rent: 1.9, resilience: 86, netzero: 1, ev: 1, night: 1, auto: 7, congest: 7, avail: 3, pool: 9500, wages: 9, sqft: 180000, pallets: 16000, sqft_price: 15.50 }
+        ];
+
+        const customerHubs = {
+            "London": { lat: 51.5074, lng: -0.1278 },
+            "Birmingham": { lat: 52.4862, lng: -1.8904 },
+            "Manchester": { lat: 53.4808, lng: -2.2426 },
+            "Leeds": { lat: 53.8008, lng: -1.5491 },
+            "Glasgow": { lat: 55.8642, lng: -4.2518 }
+        };
+/* =========================================
+   ZONE 2: APPLICATION STATE
+   (Variables that track what the user is doing)
+   ========================================= */
+        // --- GLOBAL STATE ---
+        let comparisonSlots = [1, 2, 3]; // Default IDs for Site A, B, C
+        
+        // Customer State
+        let custHubName = "London";
+        let custRadiusMiles = 100;
+        let custMinSqft = 100000;
+        let custMinPallets = 10000;
+        let custType = "SoleWithHub"; // Options: 'SoleWithHub', 'SoleNoHub', 'Shared'
+        let customerLayerGroup = L.layerGroup();
+/* =========================================
+   ZONE 3: CORE MATH & UTILITIES
+   (Pure logic: Distance, Normalization, Sorting)
+   ========================================= */
+        // --- HELPER FUNCTIONS ---
+        function getDistanceFromLatLonInKm(lat1, lon1, lat2, lon2) {
+            var R = 6371; // Radius of the earth in km
+            var dLat = deg2rad(lat2-lat1); 
+            var dLon = deg2rad(lon2-lon1); 
+            var a = 
+                Math.sin(dLat/2) * Math.sin(dLat/2) +
+                Math.cos(deg2rad(lat1)) * Math.cos(deg2rad(lat2)) * Math.sin(dLon/2) * Math.sin(dLon/2); 
+            var c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a)); 
+            var d = R * c; 
+            return d;
+        }
+
+        function deg2rad(deg) { return deg * (Math.PI/180); }
+
+        // FUNCTION: Populates the Step 3 dropdowns with ONLY valid sites
+        function populateComparators(sitesList) {
+            // 1. USE THE CORRECT IDs (Matches your HTML)
+            const dropdownIds = ['comp-1', 'comp-2', 'comp-3'];
+
+            // If list is missing, stop safely
+            if (!sitesList || !Array.isArray(sitesList)) return;
+
+            dropdownIds.forEach(id => {
+                const select = document.getElementById(id);
+                if (!select) return; // Skip if element not found
+
+                // 2. Save current selection
+                const currentVal = select.value;
+
+                // 3. Handle the Placeholder (The Crash Fix)
+                // We try to save the existing top option. If it doesn't exist, we create one.
+                let placeholder = select.firstElementChild;
+                if (!placeholder || placeholder.value !== "") {
+                    placeholder = document.createElement('option');
+                    placeholder.value = "";
+                    placeholder.text = "Select Site...";
+                }
+
+                // 4. Reset the list
+                select.innerHTML = '';
+                select.appendChild(placeholder);
+
+                // 5. Add the Valid Sites from Step 1
+                sitesList.forEach(site => {
+                    const option = document.createElement('option');
+                    option.value = site.id;
+                    option.text = site.name;
+                    select.appendChild(option);
+                });
+
+                // 6. Restore previous selection (Using loose equality '==' to match string vs number)
+                if (currentVal) {
+                    const stillValid = sitesList.find(s => s.id == currentVal);
+                    if (stillValid) {
+                        select.value = currentVal;
+                    }
+                }
+            });
+        }
+
+        function updateComparison() {
+            comparisonSlots = [
+                parseInt(document.getElementById('comp-1').value),
+                parseInt(document.getElementById('comp-2').value),
+                parseInt(document.getElementById('comp-3').value)
+            ];
+            updateDashboard();
+        }
+
+        function pinSite(id) {
+            comparisonSlots[0] = comparisonSlots[1];
+            comparisonSlots[1] = comparisonSlots[2];
+            comparisonSlots[2] = id;
+            populateComparators();
+            updateDashboard();
+        }
+
+        // --- GLOBAL TOOLTIP LOGIC (UI HELPERS) ---
+        const tooltipEl = document.getElementById('global-tooltip');
+
+        function showTooltip(evt, htmlContent) {
+            tooltipEl.innerHTML = htmlContent;
+            tooltipEl.style.display = 'block';
+            moveTooltip(evt);
+        }
+
+        function moveTooltip(evt) {
+            let x = evt.clientX + 15;
+            let y = evt.clientY + 15;
+            if (x + 250 > window.innerWidth) x = evt.clientX - 260;
+            tooltipEl.style.left = x + 'px';
+            tooltipEl.style.top = y + 'px';
+        }
+
+        function hideTooltip() {
+            tooltipEl.style.display = 'none';
+        }
+
+        // HELPER: Generates the HTML for the Map Popups
+        function getPopupContent(site, viewMode, violations, isNear) {
+            // 1. Safety Check: Ensure scores object exists
+            if (!site.scores) site.scores = {};
+
+            // 2. Determine which score to show (Board vs Director)
+            let scoreVal = 0;
+            let scoreLabel = "Score";
+
+            if (viewMode === 'all' || viewMode === 'Customer') {
+                scoreVal = site.meanScore || 0;
+                scoreLabel = "Board Score";
+            } else {
+                scoreVal = site.scores[viewMode] || 0;
+                // Safety: Check if director exists before reading name
+                const dirName = (directors && directors[viewMode]) ? directors[viewMode].name : "Director";
+                scoreLabel = `${dirName} Score`;
+            }
+
+            // 3. Color Logic for the Score Number
+            let colorClass = scoreVal > 80 ? "text-green-600" : (scoreVal < 50 ? "text-red-600" : "text-yellow-600");
+
+            // 4. Safe Data Formatting (Prevents crash if data is missing)
+            // We check if values are undefined/null before trying to use them
+            const rent = (site.rent !== undefined && site.rent !== null) ? "£" + site.rent + "M" : "-";
+            const dist = (site.distanceKm !== undefined && site.distanceKm !== null) ? site.distanceKm.toFixed(0) + "km" : "-";
+            const labor = (site.pool !== undefined && site.pool !== null) ? (site.pool / 1000).toFixed(1) + "k" : "-";
+
+            // 5. Build Warning Messages
+            let statusHtml = '';
+            if (violations && violations.length > 0) {
+                statusHtml = `<div class="mt-2 pt-2 border-t border-gray-100 text-[10px] text-red-600 font-bold">⚠️ ${violations[0]}</div>`;
+            } else if (isNear) {
+                statusHtml = `<div class="mt-2 pt-2 border-t border-gray-100 text-[10px] text-orange-500 font-bold">⚠️ Near Constraints</div>`;
+            }
+
+            // 6. Return the HTML String
+            return `
+                <div class="min-w-[140px] font-sans">
+                    <div class="font-bold text-gray-800 text-sm mb-1 truncate">${site.name}</div>
+                    
+                    <div class="flex justify-between items-center border-b border-gray-200 pb-1 mb-2">
+                        <span class="text-xs text-gray-500">${scoreLabel}</span>
+                        <span class="font-bold ${colorClass}">${scoreVal.toFixed(0)}</span>
+                    </div>
+                    
+                    <div class="space-y-1 text-xs text-gray-600">
+                        <div class="flex justify-between"><span>Rent:</span> <span class="font-medium text-gray-800">${rent}</span></div>
+                        <div class="flex justify-between"><span>Dist:</span> <span class="font-medium text-gray-800">${dist}</span></div>
+                        <div class="flex justify-between"><span>Labor:</span> <span class="font-medium text-gray-800">${labor}</span></div>
+                    </div>
+                    ${statusHtml}
+                </div>
+            `;
+        }
+/* =========================================
+   ZONE 4: STEP 1 - CUSTOMER DEMAND
+   (Filtering the raw sites down to a shortlist)
+   ========================================= */
+        function updateCustomerInput(type, val) {
+            if(type === 'sqft') custMinSqft = parseInt(val);
+            if(type === 'pallets') custMinPallets = parseInt(val);
+            if(type === 'type') custType = val;
+            if(type === 'hub') custHubName = val;
+            if(type === 'radiusVal') custRadiusMiles = parseInt(val);
+            
+            // Re-render UI to show/hide radius slider
+            updatePersonaCard('Customer'); 
+            updateDashboard();
+        }
+
+        function resetSliders() {
+            const freshDefaults = JSON.parse(JSON.stringify(defaultWeights));
+            for(let key in directors) { directors[key].weights = freshDefaults[key].weights; }
+            updateDashboard();
+        }
+
+/* =========================================
+   ZONE 5: STEP 2 - DIRECTOR INPUTS
+   (Persona Logic, Weighting, and Scoring)
+   ========================================= */
+        function updateWeight(viewMode, metric, value) {
+            directors[viewMode].weights[metric] = parseFloat(value);
+            updateDashboard();
+        }
+
+        function updatePersonaCard(viewMode) {
+            const list = document.getElementById('persona-priorities');
+            const sliders = document.getElementById('persona-sliders');
+            const capacityBar = document.getElementById('weight-capacity-container');
+            const custPanel = document.getElementById('customer-inputs');
+            const icon = document.getElementById('persona-icon');
+            const resetBtn = document.getElementById('reset-btn');
+
+            list.innerHTML = ''; sliders.innerHTML = ''; custPanel.innerHTML = ''; custPanel.className="hidden";
+            
+            if (viewMode === 'all') {
+                document.getElementById('persona-title').innerText = "Board Consensus Mode";
+                document.getElementById('persona-desc').innerText = "Viewing the average of all opinions. Use this to identify sites that minimize conflict.";
+                icon.className = "fas fa-brain text-gray-500";
+                sliders.className = "hidden"; list.className = "mt-2 space-y-1 block"; capacityBar.className = "hidden"; resetBtn.className = "hidden";
+                list.innerHTML = '<p class="text-xs text-gray-400 italic">Aggregating 5 distinct viewpoints...</p>';
+            } else if (viewMode === 'Customer') {
+                document.getElementById('persona-title').innerText = "Customer Demand Input";
+                document.getElementById('persona-desc').innerText = "Filter network by specific customer operational requirements.";
+                icon.className = "fas fa-box-open text-dhl-red";
+                sliders.className = "hidden"; list.className = "hidden"; capacityBar.className = "hidden"; resetBtn.className = "hidden";
+                
+                custPanel.className = "mt-3 space-y-3 block text-xs";
+                
+                // Hub Selector
+                let hubOpts = Object.keys(customerHubs).map(h => `<option value="${h}" ${h===custHubName?'selected':''}>${h}</option>`).join('');
+                
+                // Radius Control Visibility
+                let radiusControlHTML = '';
+                if(custType === 'SoleWithHub') {
+                    radiusControlHTML = `
+                        <div>
+                            <div class="font-bold text-gray-700 mb-1">Customer Central Hub</div>
+                            <select onchange="updateCustomerInput('hub', this.value)" class="w-full border rounded p-1 bg-white">${hubOpts}</select>
+                        </div>
+                        <div>
+                            <div class="flex justify-between font-bold text-gray-700 mb-1"><span>Proximity Radius</span><span id="disp-rad">${custRadiusMiles} mi</span></div>
+                            <input type="range" min="10" max="300" step="10" value="${custRadiusMiles}" oninput="document.getElementById('disp-rad').innerText=this.value+' mi'; updateCustomerInput('radiusVal', this.value)">
+                        </div>
+                    `;
+                } else {
+                    radiusControlHTML = `<div class="p-2 bg-gray-100 rounded text-gray-500 italic text-[10px]">Location constraints disabled for this customer type.</div>`;
+                }
+
+                custPanel.innerHTML = `
+                    <div>
+                        <div class="font-bold text-gray-700 mb-1">Customer Type</div>
+                        <select onchange="updateCustomerInput('type', this.value)" class="w-full border rounded p-1 bg-white mb-2 font-bold">
+                            <option value="SoleWithHub" ${custType==='SoleWithHub'?'selected':''}>Sole Customer (With Hub)</option>
+                            <option value="SoleNoHub" ${custType==='SoleNoHub'?'selected':''}>Sole Customer (No Hub)</option>
+                            <option value="Shared" ${custType==='Shared'?'selected':''}>Shared / Multi-User</option>
+                        </select>
+                    </div>
+                    ${radiusControlHTML}
+                    <div class="border-t pt-2 mt-2">
+                        <div class="flex justify-between font-bold text-gray-700 mb-1"><span>Min Size (sq ft)</span><span id="disp-sqft">${(custMinSqft/1000).toFixed(0)}k</span></div>
+                        <input type="range" min="50000" max="1000000" step="50000" value="${custMinSqft}" oninput="document.getElementById('disp-sqft').innerText=(this.value/1000).toFixed(0)+'k'; updateCustomerInput('sqft', this.value)">
+                    </div>
+                    <div>
+                        <div class="flex justify-between font-bold text-gray-700 mb-1"><span>Min Pallets</span><span id="disp-pal">${(custMinPallets/1000).toFixed(0)}k</span></div>
+                        <input type="range" min="5000" max="100000" step="5000" value="${custMinPallets}" oninput="document.getElementById('disp-pal').innerText=(this.value/1000).toFixed(0)+'k'; updateCustomerInput('pallets', this.value)">
+                    </div>
+                `;
+
+            } else {
+                // --- DIRECTOR MODE ---
+                const p = directors[viewMode];
+                
+                // 1. Update Header Info
+                document.getElementById('persona-title').innerText = p.name;
+                document.getElementById('persona-desc').innerText = p.desc;
+                const icon = document.getElementById('persona-icon');
+                if(icon) icon.className = "fas fa-user-tie text-gray-800";
+
+                // 2. Manage Visibility
+                // Hide Customer stuff, Show Director stuff
+                custPanel.classList.add("hidden");
+                list.classList.add("hidden");
+                
+                sliders.classList.remove("hidden");
+                sliders.classList.add("block");
+                
+                capacityBar.classList.remove("hidden");
+                capacityBar.classList.add("block");
+                
+                resetBtn.classList.remove("hidden");
+
+                // 3. Build Sliders (Force rebuild to ensure correct director)
+                sliders.innerHTML = ''; 
+                
+                if (p.allowed) {
+                    p.allowed.forEach(key => {
+                    // 1. The Moving Value (Where the slider handle is NOW)
+                    const currentWeight = p.weights[key];
+                    
+                    // 2. The Fixed Anchor (Where the "Historical Avg" label SHOULD BE)
+                    // We look this up in the original defaults, not the active 'p' object
+                    const originalWeight = defaultWeights[viewMode].weights[key];
+
+                    // Get ranges safely
+                    const min = (p.ranges && p.ranges[key]) ? p.ranges[key][0] : 0;
+                    const max = (p.ranges && p.ranges[key]) ? p.ranges[key][1] : 1;
+                    
+                    // Display text for the current value (e.g. "80%")
+                    const valPercent = Math.round(currentWeight * 100);
+
+                    // 3. Calculate Position based on the ORIGINAL default weight
+                    let anchorPosition = 50; 
+                    if (max > min) {
+                        anchorPosition = ((originalWeight - min) / (max - min)) * 100;
+                    }
+                    // Clamp to 0-100
+                    anchorPosition = Math.max(0, Math.min(100, anchorPosition));
+
+                    const div = document.createElement('div');
+                    div.innerHTML = `
+                        <div class="flex justify-between text-[10px] font-bold text-gray-700 mb-1">
+                            <span>${metricNames[key] || key}</span>
+                            <span class="text-dhl-red">${valPercent}%</span>
+                        </div>
+                        
+                        <input type="range" min="${min}" max="${max}" step="0.05" value="${currentWeight}"
+                            oninput="updateWeight('${viewMode}', '${key}', this.value)"
+                            class="accent-dhl-red w-full block">
+
+                        <div class="relative h-4 text-[9px] text-gray-400 mt-1">
+                            <span class="absolute left-0 bottom-0">${(min*100).toFixed(0)}%</span>
+
+                            <span class="absolute bottom-0 font-medium text-gray-500 whitespace-nowrap" 
+                                style="left: ${anchorPosition}%; transform: translateX(-50%);">
+                                Hist. Avg
+                            </span>
+
+                            <span class="absolute bottom-3 w-0.5 h-1.5 bg-gray-300" 
+                                style="left: ${anchorPosition}%; transform: translateX(-50%);">
+                            </span>
+
+                            <span class="absolute right-0 bottom-0">${(max*100).toFixed(0)}%</span>
+                        </div>
+                    `;
+                    sliders.appendChild(div);
+                });
+                // ============================================================
+                // 2. NEW: "Strategic Override" Section (Updated)
+                // ============================================================
+                
+                const biasDiv = document.createElement('div');
+                biasDiv.className = "mt-6 pt-4 border-t border-gray-200"; 
+                
+                // FIX 1: Budget reduced to 5
+                const POINT_BUDGET = 5;
+                
+                if (!p.manualPoints) p.manualPoints = {};
+                let usedPoints = 0;
+                Object.values(p.manualPoints).forEach(v => usedPoints += Math.abs(v));
+                let remaining = POINT_BUDGET - usedPoints;
+
+                // FIX 2: Added "Reset" Button (Trash Icon)
+                biasDiv.innerHTML = `
+                    <div class="flex justify-between items-center mb-2">
+                        <span class="text-[10px] font-bold text-gray-700 uppercase tracking-wide">Strategic Bias</span>
+                        <div class="flex items-center gap-2">
+                            <button onclick="resetBias('${viewMode}')" title="Reset all points" 
+                                class="text-gray-400 hover:text-dhl-red transition">
+                                <i class="fas fa-undo text-[10px]"></i>
+                            </button>
+                            <span class="text-[9px] font-mono px-1.5 py-0.5 rounded ${remaining < 2 ? 'bg-red-100 text-red-600' : 'bg-gray-100 text-gray-500'}">
+                                Rem: ${remaining}
+                            </span>
+                        </div>
+                    </div>
+                    <div class="space-y-1 max-h-40 overflow-y-auto pr-1">
+                        </div>
+                `;
+
+                // FIX 3: Filter list using the tag we added in Step 1
+                // We filter by 'isVisibleInSidebar' AND sort by score
+                const validSites = sites.filter(s => s.isVisibleInSidebar);
+                
+                // Sort: Sites with active points go to top, then by score
+                const sortedSites = [...validSites].sort((a, b) => {
+                    const biasA = Math.abs(p.manualPoints[a.id] || 0);
+                    const biasB = Math.abs(p.manualPoints[b.id] || 0);
+                    if (biasA !== biasB) return biasB - biasA; // Active points first
+                    return (b.scores?.[viewMode] || 0) - (a.scores?.[viewMode] || 0); // Then by score
+                });
+                
+                const listContainer = biasDiv.querySelector('.space-y-1');
+
+                if (sortedSites.length === 0) {
+                    listContainer.innerHTML = `<div class="text-[10px] text-gray-400 italic">No valid sites to adjust.</div>`;
+                } else {
+                    sortedSites.forEach(site => {
+                        const currentAdj = p.manualPoints[site.id] || 0;
+                        const scoreColor = currentAdj > 0 ? 'text-green-600 font-bold' : (currentAdj < 0 ? 'text-red-600 font-bold' : 'text-gray-300');
+                        const displayNum = currentAdj > 0 ? `+${currentAdj}` : (currentAdj === 0 ? '-' : currentAdj);
+
+                        const row = document.createElement('div');
+                        row.className = "flex justify-between items-center text-[10px] py-1 hover:bg-gray-50 rounded px-1 group";
+                        
+                        row.innerHTML = `
+                            <span class="truncate w-24 text-gray-600 group-hover:text-gray-900 transition">${site.name}</span>
+                            <div class="flex items-center gap-1">
+                                <button onclick="changeBias('${viewMode}', '${site.id}', -1)" 
+                                    class="w-4 h-4 flex items-center justify-center rounded bg-gray-100 hover:bg-red-100 text-gray-400 hover:text-red-600 transition">-</button>
+                                
+                                <span class="w-5 text-center ${scoreColor}">${displayNum}</span>
+                                
+                                <button onclick="changeBias('${viewMode}', '${site.id}', 1)" 
+                                    class="w-4 h-4 flex items-center justify-center rounded bg-gray-100 hover:bg-green-100 text-gray-400 hover:text-green-600 transition">+</button>
+                            </div>
+                        `;
+                        listContainer.appendChild(row);
+                    });
+                }
+
+                sliders.appendChild(biasDiv);
+                }
+
+                // 4. Update Capacity Bar (The "Attribute Budget" System)
+                
+                // A. Calculate the "Spend" (Current Total)
+                // We only count the 'allowed' keys to be precise
+                let currentTotal = 0;
+                p.allowed.forEach(k => currentTotal += p.weights[k]);
+
+                // B. Calculate the "Budget" (Historical/Default Total)
+                let historicalTotal = 0;
+                const defaults = defaultWeights[viewMode].weights;
+                p.allowed.forEach(k => historicalTotal += defaults[k]);
+
+                // C. Determine Deviation
+                // ratio = 1.0 means we are exactly at historical average
+                // ratio = 1.2 means we are 20% "heavier" than normal
+                const ratio = currentTotal / historicalTotal;
+                
+                // D. Visual Scaling
+                // We want the "Historical Average" to sit comfortably at ~70% of the bar.
+                // This gives space to go up (Red) or down (Green).
+                let barPercent = ratio * 70; 
+
+                // E. Define States
+                let colorClass = 'bg-dhl-red'; // Default to Red (Overload)
+                let statusText = "OVERLOAD";
+
+                if (ratio <= 1.05) {
+                    // You are at or below budget (with 5% buffer)
+                    colorClass = 'bg-green-500';
+                    statusText = "Stable";
+                } else if (ratio <= 1.15) {
+                    // You are slightly stretching resources (5-15% over)
+                    colorClass = 'bg-yellow-400';
+                    statusText = "Stretched";
+                }
+
+                // F. Apply to DOM
+                const bar = document.getElementById('weight-bar');
+                const text = document.getElementById('weight-total-text');
+                
+                // Clamp visual width to 100% so it doesn't break layout
+                bar.style.width = Math.min(100, barPercent) + "%";
+                
+                // Smooth color transition
+                bar.className = `h-full transition-all duration-300 ${colorClass}`;
+                
+                // Show text: "110% Load" or "Stable"
+                // (Optional: You can show the percentage: Math.round(ratio * 100) + "% Load")
+                text.innerText = statusText + ` (${Math.round(ratio * 100)}%)`;
+            }
+        } 
+        // HELPER: Reset all strategic points for this director
+        function resetBias(viewMode) {
+            if (directors[viewMode]) {
+                directors[viewMode].manualPoints = {}; // Wipe clean
+                updateDashboard(); // Refresh UI and Map
+            }
+        }
+        function normalize(val, min, max, invert=false) {
+            let n = (val - min) / (max - min);
+            if(n < 0) n = 0; if(n > 1) n = 1;
+            return invert ? (1 - n) * 100 : n * 100;
+        }
+        function calculateScores() {
+            sites.forEach(site => {
+                let dist = getDistanceFromLatLonInKm(site.lat, site.lng, 51.5, -0.12); // Def dist to london for general scoring
+                site.distanceKm = dist;
+                site.scores = {};
+                
+                site.metrics = {
+                    resilience: site.resilience,
+                    distance: normalize(dist, 0, 300, true),
+                    congest: normalize(site.congest, 1, 10, true),
+                    pool: normalize(site.pool, 2000, 20000, false),
+                    wages: normalize(site.wages, 1, 10, true),
+                    cost: normalize(site.rent, 0.8, 3.0, true),
+                    avail: normalize(site.avail, 0, 18, true),
+                    auto: normalize(site.auto, 1, 10, false),
+                    netzero: site.netzero ? 100 : 0
+                };
+
+                let totalScore = 0;
+                let scoresArr = [];
+                for (const [key, role] of Object.entries(directors)) {
+                    let dScore = 0;
+                    let weightSum = 0;
+                    for (const [metric, w] of Object.entries(role.weights)) {
+                        dScore += site.metrics[metric] * w;
+                        weightSum += w;
+                    }
+                    dScore = weightSum > 0 ? dScore / weightSum : 0;
+                    // --- INSERT THIS BLOCK ---
+                    if (role.manualPoints) {
+                        const adjustment = role.manualPoints[site.id] || 0;
+                        dScore += adjustment;
+                        // Clamp to 0-100 so the chart doesn't break
+                        dScore = Math.max(0, Math.min(100, dScore));
+                    }
+                    // -------------------------
+                    site.scores[key] = dScore;
+                    scoresArr.push(dScore);
+                    totalScore += dScore;
+                }
+                site.meanScore = totalScore / 5;
+                const mean = site.meanScore;
+                site.stdDev = Math.sqrt(scoresArr.map(x => Math.pow(x - mean, 2)).reduce((a, b) => a + b) / 5);
+            });
+        }
+        // FUNCTION: Updates the text descriptions under the chart
+        function updateAxisDescriptions() {
+            // 1. Get the current selected values from the dropdowns
+            // FIX: Changed 'frontier-x-select' to 'x-axis' to match your HTML
+            const xEl = document.getElementById('x-axis');
+            const yEl = document.getElementById('y-axis');
+
+            // Safety check: if the element doesn't exist, stop (prevents crash)
+            if (!xEl || !yEl) return;
+
+            const xVal = xEl.value;
+            const yVal = yEl.value;
+
+            // 2. Find the empty text boxes to fill
+            const xBox = document.getElementById('x-axis-desc');
+            const yBox = document.getElementById('y-axis-desc');
+
+            // 3. Inject the text from your metricDefinitions dictionary
+            if (typeof metricDefinitions !== 'undefined') {
+                if (xBox) xBox.innerHTML = metricDefinitions[xVal] || "Description unavailable";
+                if (yBox) yBox.innerHTML = metricDefinitions[yVal] || "Description unavailable";
+            }
+        }
+        function runCalculationLoop() {
+            calculateScores();
+            const viewMode = document.getElementById('director-select').value;
+            const constraints = {
+                netzero: document.getElementById('c-netzero').checked,
+                ev: document.getElementById('c-evrange').checked,
+                night: document.getElementById('c-nightshift').checked,
+                auto: document.getElementById('c-automation').checked,
+                congest: document.getElementById('c-congestion').checked,
+                cost: document.getElementById('c-cost').checked,
+                pool: document.getElementById('c-pool').checked
+            };
+            const xVal = document.getElementById('x-axis').value;
+            const yVal = document.getElementById('y-axis').value;
+
+            // Map Logic for Customer Mode OR if Customer filters persist
+            customerLayerGroup.clearLayers();
+            let custHubCoords = customerHubs[custHubName];
+            
+            // Always draw customer hub/radius if SoleWithHub (even in Director Mode) to show the persistent constraint
+            if (custType === 'SoleWithHub') {
+                L.marker([custHubCoords.lat, custHubCoords.lng], {
+                    icon: L.divIcon({
+                        className: 'bg-blue-600 rounded-full border-2 border-white shadow-md',
+                        iconSize: [12, 12]
+                    })
+                }).bindPopup("<b>Customer Central Hub</b>").addTo(customerLayerGroup);
+                
+                L.circle([custHubCoords.lat, custHubCoords.lng], {
+                    color: '#2563eb', fillColor: '#3b82f6', fillOpacity: 0.1, weight: 1, dashArray: '5,5',
+                    radius: custRadiusMiles * 1609.34 // Miles to Meters
+                }).addTo(customerLayerGroup);
+            }
+
+            let validCount = 0;
+            let frontierData = [];
+            let alignmentData = [];
+            let validSitesList = [];
+
+            sites.forEach(site => {
+                let violations = [];
+                let status = "valid";
+
+                // 1. GLOBAL CUSTOMER FILTERS (Apply in ALL views)
+                // Critical Fix: Only check customer constraints here to reject sites
+                const customerViolations = [];
+                if (site.sqft < custMinSqft) customerViolations.push(`Too Small (<${(custMinSqft/1000).toFixed(0)}k)`);
+                if (site.pallets < custMinPallets) customerViolations.push(`Low Pallets (<${(custMinPallets/1000).toFixed(0)}k)`);
+                
+                if (custType === 'SoleWithHub') {
+                    let distKm = getDistanceFromLatLonInKm(site.lat, site.lng, custHubCoords.lat, custHubCoords.lng);
+                    let distMiles = distKm * 0.621371;
+                    if (distMiles > custRadiusMiles) customerViolations.push(`Outside Radius (${distMiles.toFixed(0)}mi)`);
+                }
+
+                // If any customer violations, strict reject
+                if (customerViolations.length > 0) {
+                    status = "reject";
+                    violations.push(...customerViolations);
+                } else {
+                    // 2. DIRECTOR/CONSENSUS FILTERS (Only check Hard Constraints if NOT in Customer Mode)
+                    if (viewMode !== 'Customer') {
+                        let rentLimit = 1.5;
+                        if (constraints.netzero && !site.netzero) violations.push("Net-Zero");
+                        if (constraints.ev && !site.ev) violations.push("EV Range");
+                        if (constraints.night && !site.night) violations.push("Night Shift");
+                        if (constraints.auto && site.auto < 7) violations.push("Automation < 7");
+                        if (constraints.congest && site.congest > 6) violations.push("Congestion > 6");
+                        if (constraints.cost && site.rent >= rentLimit) violations.push(`Rent > $${rentLimit}M`);
+                        if (constraints.pool && site.pool < 10000) violations.push("Labor < 10k");
+                    }
+                    
+                    if (violations.length > 0 && violations.length <= 2) status = "near";
+                    else if (violations.length > 2) status = "reject";
+                }
+
+                const marker = markers[site.id];
+                if (status === "valid" || status === "near") {
+                    validCount++;
+                    // Tag the site so the sidebar knows to show it
+                    site.isVisibleInSidebar = true;
+                    let displayScore = viewMode === 'all' ? site.meanScore : (viewMode === 'Customer' ? site.meanScore : site.scores[viewMode]);
+                    site.currentDisplayScore = displayScore; // Store this for sorting later
+
+                    // --- VALID SITES LOGIC ---
+                    let color = '#FFCC00'; 
+                    if (status === "near") color = '#f97316'; 
+                    else {
+                        if (viewMode === 'all' || viewMode === 'Customer') { 
+                            if (site.stdDev > 15) color = 'orange'; else if (site.meanScore > 80) color = '#22c55e'; 
+                        } else { 
+                            if(displayScore > 80) color = '#22c55e'; else if(displayScore < 50) color = '#ef4444'; 
+                        }
+                    }
+                    
+                    // 1. Apply Valid Style
+                    marker.setStyle({ radius: 8, color: 'white', fillOpacity: 0.9, fillColor: color, interactive: true});
+                    
+                    // 2. FORCE POPUP (The Fix)
+                    marker.unbindPopup(); // Clear old bindings
+                    marker.bindPopup(getPopupContent(site, viewMode, violations, status === "near"));
+                    marker.off('click'); // Clear old listeners
+                    marker.on('click', function() {
+                        this.openPopup(); // Force open on click
+                    });
+
+                    // 3. Update Charts (Only for valid sites)
+                    if (viewMode !== 'Customer') {
+                            frontierData.push({ x: site[xVal], y: site[yVal], label: site.name });
+                            alignmentData.push({ x: site.meanScore, y: site.stdDev, r: 8, label: site.name, siteObj: site, backgroundColor: color });
+                    }
+                    
+                    // 4. Add to Valid List
+                    validSitesList.push(site);
+
+                } else {
+                    // --- REJECTED SITES LOGIC ---
+                    
+                    site.isVisibleInSidebar = false;
+
+                    // Grey out marker (But keep interactive: true so we can click it!)
+                    marker.setStyle({ 
+                        fillColor: '#9ca3af', 
+                        fillOpacity: 0.2, 
+                        radius: 4, 
+                        color: 'transparent',
+                        interactive: true 
+                    });
+                    
+                    // FORCE POPUP FOR REJECTED SITES TOO
+                    marker.unbindPopup();
+                    marker.bindPopup(getPopupContent(site, viewMode, violations, status === "near"));
+                    marker.off('click');
+                    marker.on('click', function() {
+                        this.openPopup();
+                    });
+                }
+            }); // End of Loop
+
+            document.getElementById('site-count').innerText = validCount;
+            // YOUR NEW CODE (Paste this here!)
+            if (typeof populateComparators === 'function') {
+                populateComparators(validSitesList);
+            }
+            // --- UPDATE SCENARIO ANALYSIS WIDGET (Steps 1 & 2) ---
+            if (viewMode !== 'all' && validSitesList.length > 0) {
+                // 1. Calculate Totals
+                let totalRentPerSqFt = 0;
+                let totalDist = 0;
+                let totalCap = 0;
+                
+                validSitesList.forEach(s => {
+                    totalRentPerSqFt += s.sqft_price;
+                    // If we have a Hub selected, calculate distance to THAT hub, otherwise use London dist (or whatever 'distanceKm' represents relative to demand)
+                    // In Director Mode, we assume the Customer Hub is still the reference point for "Avg Distance"
+                    let dist = custType === 'SoleWithHub' 
+                        ? getDistanceFromLatLonInKm(s.lat, s.lng, customerHubs[custHubName].lat, customerHubs[custHubName].lng) * 0.621371
+                        : s.distanceKm * 0.621371;
+                    totalDist += dist;
+                    totalCap += s.pallets;
+                });
+
+                // 2. Averages
+                let avgRent = totalRentPerSqFt / validSitesList.length;
+                let avgDist = totalDist / validSitesList.length;
+
+                // 3. Update DOM
+                document.getElementById('sa-cost').innerText = "£" + avgRent.toFixed(2);
+                document.getElementById('sa-dist').innerText = avgDist.toFixed(0) + " mi";
+                document.getElementById('sa-capacity').innerText = (totalCap / 1000).toFixed(1) + "k";
+                document.getElementById('sa-sites').innerText = validSitesList.length;
+            } else if (viewMode !== 'all') {
+                // Handle 0 results case
+                document.getElementById('sa-cost').innerText = "-";
+                document.getElementById('sa-dist').innerText = "-";
+                document.getElementById('sa-capacity').innerText = "0";
+                document.getElementById('sa-sites').innerText = "0";
+            }
+
+            frontierChart.data.datasets[0].data = frontierData;
+            frontierChart.options.scales.x.title.text = document.getElementById('x-axis').options[document.getElementById('x-axis').selectedIndex].text;
+            frontierChart.options.scales.y.title.text = document.getElementById('y-axis').options[document.getElementById('y-axis').selectedIndex].text;
+            delete frontierChart.options.scales.x.min; delete frontierChart.options.scales.x.max; delete frontierChart.options.scales.y.min; delete frontierChart.options.scales.y.max;
+            frontierChart.update();
+
+            alignmentChart.data.datasets[0].data = alignmentData;
+            alignmentChart.data.datasets[0].backgroundColor = alignmentData.map(d => d.backgroundColor);
+            alignmentChart.update();
+
+            // UPDATE COMPARISON
+            const compareList = comparisonSlots.map(id => sites.find(s => s.id === id)).filter(s => s);
+            
+            const colors = ['rgba(212, 5, 17, 0.6)', 'rgba(255, 204, 0, 0.6)', 'rgba(59, 130, 246, 0.6)'];
+            const radarDatasets = compareList.map((s, i) => ({
+                label: s.name,
+                data: Object.values(s.metrics),
+                backgroundColor: colors[i].replace('0.6', '0.2'),
+                borderColor: colors[i],
+                borderWidth: 2
+            }));
+            radarChart.data.datasets = radarDatasets;
+            radarChart.update();
+
+            const costDatasets = [
+                { label: 'Lease', data: [], backgroundColor: '#D40511' },
+                { label: 'Transport', data: [], backgroundColor: '#FFCC00' },
+                { label: 'Labor', data: [], backgroundColor: '#374151' }
+            ];
+            const labels = [];
+            
+            // --- STEP 5 CHANGE: INJECT MATRIX HTML ---
+            // Construct the table
+            let matrixHTML = `<table class="regret-table"><thead><tr><th>Site</th><th>Base Case</th><th>Labor 2030</th><th>Green 2030</th></tr></thead><tbody>`;
+
+            compareList.forEach(s => {
+                labels.push(s.name);
+                costDatasets[0].data.push(s.rent); 
+                costDatasets[1].data.push(parseFloat((s.distanceKm / 100).toFixed(2))); 
+                costDatasets[2].data.push(parseFloat((2 + (s.wages/5)).toFixed(2))); 
+
+                let baseScore = s.meanScore.toFixed(0);
+                let laborCrisisScore = (s.meanScore - (10 - s.metrics.auto)*5).toFixed(0); 
+                let taxScore = (s.meanScore - (s.netzero ? 0 : 20)).toFixed(0); 
+                const getColor = (v) => v > 80 ? 'bg-score-high' : (v < 50 ? 'bg-score-low' : 'bg-score-med');
+                
+                let baseTip = getScenarioImplication(baseScore, "Base Case");
+                let laborTip = getScenarioImplication(laborCrisisScore, "Labor Crunch");
+                let taxTip = getScenarioImplication(taxScore, "Green Mandate");
+
+                matrixHTML += `<tr>
+                    <td class="text-black bg-white border border-gray-100">${s.name}</td>
+                    <td class="${getColor(baseScore)}" onmouseenter="showTooltip(event, \`${baseTip}\`)" onmousemove="moveTooltip(event)" onmouseleave="hideTooltip()">${baseScore}</td>
+                    <td class="${getColor(laborCrisisScore)}" onmouseenter="showTooltip(event, \`${laborTip}\`)" onmousemove="moveTooltip(event)" onmouseleave="hideTooltip()">${laborCrisisScore}</td>
+                    <td class="${getColor(taxScore)}" onmouseenter="showTooltip(event, \`${taxTip}\`)" onmousemove="moveTooltip(event)" onmouseleave="hideTooltip()">${taxScore}</td>
+                </tr>`;
+            });
+            matrixHTML += `</tbody></table>`;
+            
+            // Inject into Main Area (Step 3)
+            const matrixContainer = document.getElementById('regret-matrix-container');
+            if (matrixContainer) matrixContainer.innerHTML = matrixHTML;
+
+            costChart.data.labels = labels;
+            costChart.data.datasets = costDatasets;
+            costChart.update();
+           
+           // --- UPDATE LEADERBOARD (FIXED) ---
+            // Determine which container is active based on view mode
+            let activeContainerId = null;
+
+            if (viewMode === 'all') {
+                activeContainerId = 'leaderboard-list'; // Step 3 Container
+            } else if (viewMode !== 'Customer') {
+                activeContainerId = 'step2-leaderboard'; // Step 2 Container (Director Mode)
+            }
+
+            // Only proceed if we have a valid container for this mode
+            if (activeContainerId) {
+                const leaderboardContainer = document.getElementById(activeContainerId);
+                
+                if (leaderboardContainer) {
+                    leaderboardContainer.innerHTML = "";
+                    
+                    // Sort by current score
+                    const rankedSites = [...validSitesList].sort((a, b) => (b.currentDisplayScore || 0) - (a.currentDisplayScore || 0));
+
+                    if (rankedSites.length === 0) {
+                        leaderboardContainer.innerHTML = `<div class="p-4 text-center text-gray-400 italic text-xs">No sites meet these constraints.</div>`;
+                    } else {
+                        rankedSites.forEach((site, index) => {
+                            const item = document.createElement('div');
+                            // Use grid for Step 2 layout style if in Step 2, else flex
+                            if(activeContainerId === 'step2-leaderboard') {
+                                item.className = "grid grid-cols-6 px-4 py-2 border-b border-gray-100 hover:bg-gray-50 text-xs cursor-pointer items-center";
+                                item.innerHTML = `
+                                    <div class="col-span-2 font-bold text-gray-700 truncate">${site.name}</div>
+                                    <div class="text-center font-bold ${site.currentDisplayScore > 80 ? 'text-green-600' : (site.currentDisplayScore < 50 ? 'text-red-600' : 'text-yellow-600')}">${site.currentDisplayScore.toFixed(0)}</div>
+                                    <div class="text-center text-gray-500">£${site.rent}M</div>
+                                    <div class="text-center text-gray-500">${site.distanceKm.toFixed(0)}km</div>
+                                    <div class="text-center"><button class="px-2 py-0.5 bg-gray-200 rounded hover:bg-dhl-red hover:text-white transition-colors">Pin</button></div>
+                                `;
+                            } else {
+                                // Step 3 Layout (Simple)
+                                item.className = "flex justify-between items-center p-2 border-b border-gray-100 hover:bg-gray-50 text-xs cursor-pointer";
+                                item.innerHTML = `
+                                    <div class="flex items-center gap-2 pointer-events-none">
+                                        <span class="font-bold text-gray-500 w-4">${index + 1}.</span>
+                                        <span class="font-semibold text-gray-700 truncate w-32">${site.name}</span>
+                                    </div>
+                                    <div class="font-bold pointer-events-none ${site.currentDisplayScore > 80 ? 'text-green-600' : (site.currentDisplayScore < 50 ? 'text-red-600' : 'text-yellow-600')}">
+                                        ${site.currentDisplayScore.toFixed(0)}
+                                    </div>
+                                `;
+                            }
+                            
+                            // Common Events
+                            item.onclick = () => pinSite(site.id);
+                            const profileHTML = getProfileCardContent(site);
+                            item.onmouseenter = (e) => showTooltip(e, profileHTML);
+                            item.onmousemove = (e) => moveTooltip(e);
+                            item.onmouseleave = hideTooltip;
+
+                            leaderboardContainer.appendChild(item);
+                        });
+                    }
+                }
+            }
+        }
+        function changeBias(viewMode, siteId, delta) {
+            const p = directors[viewMode];
+            if (!p.manualPoints) p.manualPoints = {};
+            
+            const current = p.manualPoints[siteId] || 0;
+            const POINT_BUDGET = 5; // <--- UPDATE THIS TO 5
+
+            // Check Budget
+            let used = 0;
+            Object.values(p.manualPoints).forEach(v => used += Math.abs(v));
+            let remaining = POINT_BUDGET - used;
+
+            const newCost = Math.abs(current + delta);
+            const oldCost = Math.abs(current);
+
+            if (remaining > 0 || newCost < oldCost) {
+                p.manualPoints[siteId] = current + delta;
+                if (p.manualPoints[siteId] === 0) delete p.manualPoints[siteId];
+                updateDashboard(); 
+            }
+        }
+/* =========================================
+   ZONE 6: STEP 3 - BOARD CONSENSUS (VISUALIZATIONS)
+   (Charts, Leaderboards, and Final Reports)
+   ========================================= */
+        // --- CHARTS INIT ---
+        const ctxFrontier = document.getElementById('frontierChart').getContext('2d');
+        const frontierChart = new Chart(ctxFrontier, {
+            type: 'scatter',
+            data: { datasets: [{ label: 'Sites', data: [], backgroundColor: '#FFCC00', borderColor: 'black', borderWidth: 1 }] },
+            options: { 
+                responsive: true, 
+                maintainAspectRatio: false, 
+                scales: { x: { title: {display:true, text:'Annual Cost ($M)'} }, y: { title: {display:true, text:'Resilience'} } },
+                plugins: {
+                    tooltip: {
+                        callbacks: {
+                            label: function(context) {
+                                return context.raw.label;
+                            }
+                        }
+                    }
+                }
+            }
+        });
+
+        const ctxAlignment = document.getElementById('alignmentChart').getContext('2d');
+        const alignmentChart = new Chart(ctxAlignment, {
+            type: 'bubble',
+            data: { datasets: [{ label: 'Sites', data: [], backgroundColor: 'gray', borderColor: 'black', borderWidth: 1 }] },
+            options: {
+                responsive: true, maintainAspectRatio: false,
+                scales: { x: { title: {display:true, text:'Board Average Score (Quality)'}, min: 40, max: 100 }, y: { title: {display:true, text:'Conflict (Std Dev)'}, min: 0, max: 40 } },
+                plugins: {
+                    annotation: { annotations: {
+                        box1: { type: 'box', xMin: 80, xMax: 100, yMin: 0, yMax: 10, backgroundColor: 'rgba(34, 197, 94, 0.1)', borderWidth: 0 },
+                        label1: { type: 'label', content: 'CONSENSUS', position: 'center', xValue: 90, yValue: 5, color: 'green', font: {size:10, weight:'bold'} }
+                    }},
+                    tooltip: {
+                        callbacks: {
+                            label: function(context) {
+                                return context.raw.label;
+                            }
+                        }
+                    }
+                }
+            }
+        });
+
+        const ctxRadar = document.getElementById('radarChart').getContext('2d');
+        const radarChart = new Chart(ctxRadar, {
+            type: 'radar',
+            data: { labels: Object.values(metricNames), datasets: [] },
+            options: { responsive: true, maintainAspectRatio: false, scales: { r: { min: 0, max: 100, ticks: { display: false } } } }
+        });
+
+        const ctxCost = document.getElementById('costChart').getContext('2d');
+        const costChart = new Chart(ctxCost, {
+            type: 'bar',
+            data: { labels: [], datasets: [] },
+            options: { responsive: true, maintainAspectRatio: false, scales: { x: { stacked: true }, y: { stacked: true, title: {display:true, text:'Est. Cost ($M)'} } } }
+        });
+
+        // --- MAP SETUP ---
+        var map = L.map('map').setView([52.8, -1.5], 7); 
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', { attribution: '&copy; OpenStreetMap', maxZoom: 19 }).addTo(map);
+        map.addLayer(customerLayerGroup);
+        
+        const markers = {};
+        sites.forEach(site => {
+            const marker = L.circleMarker([site.lat, site.lng], { radius: 8, fillColor: '#22c55e', color: '#fff', weight: 1, fillOpacity: 0.8 }).addTo(map);
+            markers[site.id] = marker;
+            marker.on('popupopen', () => {
+                const btn = document.getElementById(`pin-btn-${site.id}`);
+                if(btn) btn.onclick = () => pinSite(site.id);
+            });
+        });
+
+        // TOOLTIP HELPER FOR REGRET MATRIX
+        function getScenarioImplication(score, type) {
+            let implication = "";
+            let colorClass = "";
+            if (score > 80) {
+                implication = "High Resilience: This site performs exceptionally well under these conditions.";
+                colorClass = "text-green-600";
+            } else if (score >= 50) {
+                implication = "Moderate Risk: Functional, but may require operational adjustments.";
+                colorClass = "text-yellow-600";
+            } else {
+                implication = "Critical Vulnerability: This site fails to meet requirements in this scenario.";
+                colorClass = "text-red-600";
+            }
+            return `<div class='font-bold border-b pb-1 mb-1 text-gray-700'>${type}</div>
+                    <div class='mb-2'>Score: <span class='${colorClass} font-bold text-lg'>${score}</span></div>
+                    <div class='italic text-gray-500'>${implication}</div>`;
+        }
+
+        // PROFILE CARD GENERATOR FOR LEADERBOARD
+        function getProfileCardContent(site) {
+            return `<h4 class="font-bold text-dhl-red mb-1 border-b pb-1 text-sm">${site.name}</h4>
+                    <div class="grid grid-cols-2 gap-x-3 gap-y-1 text-[10px] text-gray-600 mt-2">
+                        <span>Rent:</span> <span class="text-right font-mono font-bold">$${site.rent}M</span>
+                        <span>Avg £:</span> <span class="text-right font-mono font-bold">£${site.sqft_price.toFixed(2)}</span>
+                        <span>Labor:</span> <span class="text-right font-mono font-bold">${(site.pool/1000).toFixed(1)}k</span>
+                        <span>Resil:</span> <span class="text-right font-mono font-bold">${site.resilience}</span>
+                        <span>Auto:</span> <span class="text-right font-mono font-bold">${site.auto}/10</span>
+                        <span>Dist:</span> <span class="text-right font-mono font-bold">${site.distanceKm.toFixed(0)}km</span>
+                    </div>
+                    <div class="mt-2 pt-1 border-t border-gray-100 text-[9px] text-gray-400 italic">
+                        Click map pin to compare
+                    </div>`;
+        }
+/* =========================================
+   ZONE 7: NAVIGATION & CONTROLLER
+   (Handles switching views and updating the UI)
+   ========================================= */
+        // --- MAIN UPDATE LOOP ---
+        // --- NEW: INSTANT UI UPDATER (Fixes Lag) ---
+        function updateDashboard() {
+            const viewMode = document.getElementById('director-select').value;
+
+            // 1. FAST: Handle Section Visibility Immediately
+            // Hide all first
+            document.getElementById('section-deep-dive').classList.add('hidden');
+            document.getElementById('section-analysis').classList.add('hidden');
+            document.getElementById('step1-matrix-container').classList.add('hidden');
+
+            // Show specific sections based on mode
+            if (viewMode === 'Customer') {
+                // Step 1: Inputs + Matrix + Map 
+                document.getElementById('step1-matrix-container').classList.remove('hidden'); 
+
+            } 
+            else if (viewMode === 'all') {
+                // Step 3: Deep Dive + Analysis + Constraints + Map
+                document.getElementById('section-deep-dive').classList.remove('hidden');
+                document.getElementById('section-analysis').classList.remove('hidden');
+            } 
+            else {
+                // Step 2: Inputs + Matrix + Map
+                document.getElementById('step1-matrix-container').classList.remove('hidden');
+                document.getElementById('step-2-container').classList.remove('hidden'); 
+                
+                // HIDE the Step 3 Comparison Block
+                document.getElementById('section-deep-dive').classList.add('hidden');
+            }
+
+            // 2. FAST: Update Sidebar Inputs
+            // Force update if we just changed the dropdown
+            updatePersonaCard(viewMode);
+
+            // 3. SLOW: Schedule the heavy math for the next frame (10ms delay)
+            setTimeout(runCalculationLoop, 10);
+        }
+
+        function updateDashboard() {
+            const viewMode = document.getElementById('director-select').value;
+
+        // HELPER: Safely hide/show elements without crashing if they are missing
+            const safeToggle = (id, action) => {
+                const el = document.getElementById(id);
+                if (el) {
+                    if (action === 'hide') el.classList.add('hidden');
+                    if (action === 'show') el.classList.remove('hidden');
+                }
+            };
+
+            // 2. Hide EVERYTHING first (Reset state)
+            safeToggle('section-deep-dive', 'hide');
+            safeToggle('section-analysis', 'hide');
+            safeToggle('card-constraints', 'hide'); // (Even if you deleted it, this won't crash now)
+            safeToggle('step1-matrix-container', 'hide');
+            safeToggle('step-2-container', 'hide'); // Hides the Step 2 leaderboard
+
+            // 3. Show specific sections based on mode
+            if (viewMode === 'Customer') {
+                // --- STEP 1 VIEW ---
+                safeToggle('step1-matrix-container', 'show');
+
+            } else if (viewMode === 'all') {
+                // --- STEP 3 VIEW (Board) ---
+                safeToggle('section-deep-dive', 'show');
+                safeToggle('section-analysis', 'show');
+                safeToggle('card-constraints', 'show');
+
+            } else {
+                // --- STEP 2 VIEW (Director) ---
+                safeToggle('step1-matrix-container', 'show'); // Keep the matrix visible?
+                safeToggle('step-2-container', 'show');       // Show the Step 2 Leaderboard
+
+                // Ensure Deep Dive is hidden in Step 2
+                safeToggle('section-deep-dive', 'hide');
+            }
+
+            // 4. Update the Sidebar Inputs (Sliders)
+            if (typeof updatePersonaCard === 'function') {
+                updatePersonaCard(viewMode);
+            }
+
+            // 5. Run the Math (with a slight delay to allow UI to update)
+            if (typeof runCalculationLoop === 'function') {
+                setTimeout(runCalculationLoop, 10);
+            }
+        }   
+        populateComparators();
+        updateDashboard();
+    </script>
+</body>
+</html>
